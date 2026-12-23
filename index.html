@@ -47,6 +47,14 @@ header h1{position:absolute;left:max(16px,calc(50% - 524px));top:calc(18px + env
 <section class="bar"><div class="row" id="levels" role="group" aria-label="Difficulty"></div>
 <div class="row"><button id="daily" class="ghost">Today's case</button><button id="fresh" class="ghost">New random case</button></div>
 <p class="meta" id="meta"></p><h2 id="title" style="margin:0"></h2><p id="story"></p></section>
+<style>#mp{background:#ffffff1c;border-radius:16px;padding:18px 16px}#mp p{max-width:62ch}#code{font:700 20px inherit;font-family:inherit;width:120px;min-height:44px;border-radius:10px;border:0;padding:8px 12px;text-transform:uppercase;letter-spacing:.12em;background:#fff;color:#111}#code:focus-visible{outline:3px solid #ffe680}#room b{font-size:34px;letter-spacing:.14em;display:block}#mp .row{margin-top:12px;align-items:center}#mpmsg{margin-top:10px;font-weight:600}</style>
+<section id="mp"><h2>Play on two phones</h2>
+<div id="lobby"><p>One of you starts a game and shares the code. The other types it in and taps Join.</p>
+<div class="row"><button id="hostR" class="main">Start a race</button><button id="hostT" class="main">Start as a team</button></div>
+<form id="joinF" class="row"><label for="code">Code</label><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form></div>
+<div id="room" hidden><p><span id="kind"></span><b id="rc"></b></p><div class="row"><button id="invite">Send invite</button><button id="leave" class="ghost">Leave</button></div></div>
+<p id="mpmsg" role="status"></p></section>
+
 <style>
 #guests{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
 .g{background:var(--paper);color:var(--ink);border-radius:14px;overflow:hidden}.g svg{display:block;width:100%;height:auto;aspect-ratio:160/124}.g div{padding:8px 12px 12px;font-size:14px;line-height:1.35}.g b{display:block;font-size:16px}
@@ -142,7 +150,7 @@ const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}
 let S,C,hist=[],st;
 const today=()=>{const d=new Date;return d.getFullYear()*1e4+(d.getMonth()+1)*100+d.getDate()};
 const itemOf=(g,c)=>C.sol[c].indexOf(g),nm=(c,i)=>c?C.cats[c][i].n:C.cats[0][i].s,Cap=s=>s[0].toUpperCase()+s.slice(1);
-const save=()=>store(KEY,S);
+const save=()=>{store(KEY,S);netSync()};
 function face(p){const h=p.hair;return `<svg viewBox="0 -8 160 124" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="${p.c}" d="M0-8h160v124H0z"/><path fill="#fff" opacity=".18" d="M95-8h65v124H40z"/>
 ${p.st=="long"?`<path fill="${h}" d="M48 52q0-34 32-34t32 34v46H48z"/>`:p.st=="bun"?`<circle cx="80" cy="16" r="12" fill="${h}"/>`:""}
 <path fill="#34102d" d="M34 116q2-28 46-30 44 2 46 30z"/><path fill="${p.skin}" d="M70 74h20v18q-10 10-20 0zM56 50q0-26 24-26t24 26q0 34-24 34T56 50z"/><path fill="#34102d" opacity=".13" d="M88 25q16 5 16 25 0 30-20 34 10-24 4-59z"/>
@@ -181,7 +189,7 @@ function show(){
  $("picks").innerHTML=["Killer","Weapon","Room","Hour"].slice(0,C.k).map((t,c)=>`<label for="p${c}">${t}<select id="p${c}"><option value="">Choose</option>${C.cats[c].map((x,i)=>`<option value="${i}">${Cap(x.n)}</option>`).join("")}</select></label>`).join("");
  (S.p||[]).forEach((v,c)=>{if($("p"+c))$("p"+c).value=v});
  clues();grid();meta();stats();end();save()}
-function start(lv,day){S={lv,day,seed:day?today():1+(Math.random()*99999|0),m:{},x:[],t:0,h:0,w:0,done:0,p:[]};show()}
+function start(lv,day,seed){if(!seed&&netStart(lv))return;S={lv,day,seed:seed||(day?today():1+(Math.random()*99999|0)),m:{},x:[],t:0,h:0,w:0,done:0,p:[]};show()}
 const go=(lv,day)=>{start(lv,day);$("title").scrollIntoView({block:"start"})};
 $("levels").onclick=e=>{const b=e.target.closest("[data-l]");if(b)start(+b.dataset.l,S.day)};
 $("daily").onclick=()=>start(S.lv,1);$("fresh").onclick=()=>start(S.lv,0);$("next").onclick=()=>go(S.lv,0);
@@ -205,7 +213,63 @@ $("give").onclick=()=>{S.done=2;end();save()};
 setInterval(()=>{if(S&&!S.done&&!document.hidden){S.t++;meta();if(S.t%5==0)save()}},1000);
 $("win").innerHTML=[70,116,164,212].map((y,r)=>[546,582,618,654,700].map((x,c)=>`<path fill="${(r*3+c*2)%5<3?"#ffe680":"#7a3563"}" d="M${x} ${y+22}v-14q9-10 18 0v14z"/>`).join("")).join("");
 const boot=d=>{st=load(KEY+"s")||{};const s=d&&d.m?d:load(KEY);if(s&&s.m&&L[s.lv]){S=s;show()}else start(0,1)};
-boot();
+const getB=()=>({m:S.m,x:S.x}),setB=b=>{S.m=b.m;S.x=b.x;clues();grid()},prog=()=>({c:Object.keys(S.m).filter(k=>k[0]=='0'&&S.m[k]==2).length,of:C.n*(C.k-1)});
+// ---- Two-phone play. A code names both the room and its first case, so the case matches even if the live link fails.
+const AB="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",OPT=self.PEER_OPTS||{};
+const enc=(lv,seed)=>{let v=seed*4+lv,s="";for(let i=0;i<4;i++){s=AB[v%32]+s;v=v/32|0}return s};
+const dec=t=>{t=t.toUpperCase().replace(/[^A-Z0-9]/g,"");if(t.length!=4||[...t].some(c=>!AB.includes(c)))return null;const v=[...t].reduce((a,c)=>a*32+AB.indexOf(c),0),seed=v/4|0;return seed>0&&seed<1e5?{code:t,lv:v%4,seed}:null};
+let peer,con,last="",lib,timer,sess=0,them=null;
+const up=()=>!!(con&&con.open),tell=t=>{$("mpmsg").textContent=t},send=m=>{if(up())con.send(m)};
+function room(){const m=S&&S.mp;$("lobby").hidden=!!m;$("room").hidden=!m;if(m){$("rc").textContent=m.code;$("kind").textContent=m.team?"Team game, code":m.team==null?"Game code":"Race, code"}}
+function news(){const m=S&&S.mp;if(!m)return;
+ if(!up())return tell(S.done?"":m.go?"Connection lost. Trying to reconnect. You can keep playing.":m.host?"Waiting for the other phone to join.":"Looking for the other phone. You both already have the same case.");
+ if(m.team)return tell(S.done?"Case finished together.":"Connected. You are sharing one board.");
+ if(S.done==1&&S.won==null){S.won=!(them&&them.done==1);store(KEY,S)}
+ const f=them;if(!f)return tell("Connected. Go!");
+ if(f.done==1&&S.done==1)return tell(S.won?`You won! You solved it first, in ${clock(S.t)}.`:`They won this one, in ${clock(f.t)}. You finished in ${clock(S.t)}.`);
+ if(f.done==1)return tell(`The other player solved it in ${clock(f.t)} with ${f.h} hint${f.h==1?"":"s"}. Keep going!`);
+ if(f.done==2)return tell("The other player revealed the answer.");
+ tell(S.done==1?"You solved it first! The other player is still working.":`Connected. The other player has placed ${f.c} of ${f.of}.`)}
+function netSync(force){if(!S||!S.mp||!S.mp.go||!up())return;
+ const m=S.mp.team?{k:"board",b:getB(),done:S.done,t:S.done?S.t:0,h:S.h,w:S.w}:{k:"race",...prog(),h:S.h,done:S.done,t:S.done?S.t:0,id:S.seed};
+ const j=JSON.stringify(m);if(j!=last||force){last=j;send(m)}news()}
+function netStart(lv){if(!S||!S.mp)return false;
+ if(!up()){hang();delete S.mp;tell("You left the two-phone game.");setTimeout(room);return false}
+ if(S.mp.host)deal(lv,1+(Math.random()*99999|0));else send({k:"ask",lv});return true}
+function deal(lv,seed){const mp={...S.mp,go:1};them=null;last="";start(lv,0,seed);S.mp=mp;save();send({k:"go",lv,seed,team:mp.team,t:0,fresh:1});room();news()}
+function got(m){if(!S||!S.mp||!m)return;const mp=S.mp;
+ if(m.k=="hi"&&mp.host){if(!mp.go)deal(S.lv,S.seed);else{send({k:"go",lv:S.lv,seed:S.seed,team:mp.team,t:S.t});netSync(1)}}
+ else if(m.k=="ask"&&mp.host&&L[m.lv])deal(m.lv,1+(Math.random()*99999|0));
+ else if(m.k=="go"&&!mp.host&&L[m.lv]&&m.seed>0){const same=!m.fresh&&mp.go&&S.seed==m.seed&&S.lv==m.lv;const keep={...mp,go:1,team:!!m.team};
+  if(!same){them=null;last="";start(m.lv,0,m.seed);S.t=m.t|0}S.mp=keep;save();if(!m.team)netSync(1);room();news()}
+ else if(m.k=="race"&&!mp.team&&m.id==S.seed){them=m;news()}
+ else if(m.k=="board"&&mp.team){const was=S.done;setB(m.b);S.h=m.h|0;if("w" in S)S.w=m.w|0;
+  if(m.done&&!was){S.done=m.done;S.t=m.t;if(m.done==1){const x=st[S.lv]||{n:0,b:1e9};st[S.lv]={n:x.n+1,b:Math.min(x.b,S.t)};store(KEY+"s",st);stats()}}
+  last=JSON.stringify({k:"board",b:getB(),done:S.done,t:S.done?S.t:0,h:S.h,w:S.w});store(KEY,S);end();news()}}
+function wire(c,id){c.on("open",()=>{if(id!=sess)return;if(con&&con!=c)con.close();con=c;if(!S.mp.host)send({k:"hi"});news()});
+ c.on("data",m=>{if(id==sess&&c==con)got(m)});c.on("close",()=>{if(id==sess&&c==con){con=null;news()}});c.on("error",()=>{})}
+function hang(){sess++;clearInterval(timer);try{peer&&peer.destroy()}catch{}peer=con=null;them=null;last=""}
+const script=()=>lib||(lib=new Promise((ok,no)=>{const e=document.createElement("script");e.src="peerjs.min.js";e.onload=ok;e.onerror=()=>{lib=null;no()};document.head.append(e)}));
+function link(){hang();const id=sess,mp=S.mp,name=`${KEY}-room-${mp.code.toLowerCase()}`;let tries=0;news();
+ const make=()=>{if(id!=sess||up())return;
+  script().then(()=>{if(id!=sess||up())return;
+   if(!peer||peer.destroyed){peer=mp.host?new Peer(name,OPT):new Peer(OPT);const p=peer;
+    p.on("open",()=>{if(id==sess&&!mp.host)wire(p.connect(name,{reliable:true}),id)});p.on("connection",c=>{if(id==sess)wire(c,id)});
+    p.on("error",e=>{if(id!=sess)return;if(e.type!="peer-unavailable"){p.destroy();if(peer==p)peer=null}})}
+   else if(peer.disconnected)peer.reconnect();
+   else if(!mp.host&&peer.open)wire(peer.connect(name,{reliable:true}),id)}).catch(()=>{});
+  if(++tries==8&&!mp.go)tell("The phones can't connect directly yet. Check that both are online, on the same Wi-Fi if you can. You both have the same case, so you can also race without the link.")};
+ make();timer=setInterval(make,4000)}
+function host(team){hang();delete S.mp;const seed=1+(Math.random()*99999|0),lv=S.lv;start(lv,0,seed);S.mp={code:enc(lv,seed),host:1,team};save();room();link()}
+function join(t){const d=dec(t);if(!d)return tell("That code doesn't look right. It has 4 letters or numbers.");hang();if(S)delete S.mp;start(d.lv,0,d.seed);S.mp={code:d.code,host:0};save();room();link()}
+$("hostR").onclick=()=>host(false);$("hostT").onclick=()=>host(true);
+$("joinF").onsubmit=e=>{e.preventDefault();$("code").blur();join($("code").value)};
+$("leave").onclick=()=>{hang();delete S.mp;save();room();tell("You left. You can finish this case on your own.")};
+$("invite").onclick=async()=>{const url=location.origin+location.pathname+"#"+S.mp.code,text=`Play ${document.title} with me. Code: ${S.mp.code}`;
+ try{if(navigator.share)await navigator.share({title:document.title,text,url});else{await navigator.clipboard.writeText(text+" "+url);tell("Invite copied. Paste it into a message.")}}catch{}};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S&&S.mp&&!up())link()});
+function netBoot(){const h=location.hash.slice(1);if(dec(h)){history.replaceState(null,"",location.pathname);if(!(S.mp&&S.mp.code==h.toUpperCase()))return join(h)}room();if(S.mp)link()}
+boot();netBoot();
 const app=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
 if(!app){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform=="MacIntel"&&navigator.maxTouchPoints>1;$("inst").hidden=false;
  $("how").textContent=ios?"Open this page in Safari, tap Share, then Add to Home Screen. Open the new icon once while you are online. After that it works without internet.":"Install the game from your browser's menu and it will work without internet.";
